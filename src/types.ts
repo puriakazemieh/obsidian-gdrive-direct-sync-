@@ -188,6 +188,7 @@ export interface SyncProgress {
   failed: number;
   currentPath: string;
   phase: "scanning" | "syncing" | "saving" | "done" | "cancelled";
+  decision?: string;
 }
 
 export interface SyncStatusSnapshot {

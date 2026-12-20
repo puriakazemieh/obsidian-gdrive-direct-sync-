@@ -617,13 +617,18 @@ export class SyncEngine {
       let cancelled = false;
       let checkpointChain = Promise.resolve();
 
-      const reportProgress = (currentPath: string, phase: SyncProgress["phase"] = "syncing") => {
+      const reportProgress = (
+        currentPath: string,
+        phase: SyncProgress["phase"] = "syncing",
+        decision?: string
+      ) => {
         opts.onProgress?.({
           completed: completedWork,
           total: totalWork,
           failed: failedActions.length,
           currentPath,
           phase,
+          decision,
         });
       };
 
@@ -641,7 +646,7 @@ export class SyncEngine {
           cancelled = true;
           return;
         }
-        reportProgress(action.path, "syncing");
+        reportProgress(action.path, "syncing", action.type);
         try {
           if (action.type === "upload-new") {
             const bytes = await this.local.readBytes(action.path);
@@ -829,7 +834,7 @@ export class SyncEngine {
             sinceLastCheckpoint = 0;
             saveCheckpoint();
           }
-          reportProgress(action.path, "syncing");
+          reportProgress(action.path, "syncing", action.type);
         }
       };
 

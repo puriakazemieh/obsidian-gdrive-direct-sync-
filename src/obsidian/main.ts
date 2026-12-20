@@ -176,7 +176,7 @@ export default class GDriveDirectSyncPlugin extends Plugin {
     const startupSec = this.settings.syncOnStartupDelaySeconds;
     if (startupSec > 0 && this.settings.remoteFolderId && this.getStatusSnapshot().connected) {
       this.startupTimerId = window.setTimeout(() => {
-        void this.runSyncInteractive(false);
+        void this.runSyncInteractive(false, "auto_init");
       }, startupSec * 1000);
     }
   }
@@ -206,7 +206,7 @@ export default class GDriveDirectSyncPlugin extends Plugin {
     this.saveDebounceTimerId = window.setTimeout(() => {
       this.saveDebounceTimerId = null;
       if (!this.status.syncing) {
-        void this.runSyncInteractive(false);
+        void this.runSyncInteractive(false, "auto_save");
       }
     }, sec * 1000);
   }
@@ -268,7 +268,7 @@ export default class GDriveDirectSyncPlugin extends Plugin {
     const mins = this.settings.autoSyncIntervalMinutes;
     if (mins > 0) {
       this.timerId = window.setInterval(() => {
-        void this.runSyncInteractive(false);
+        void this.runSyncInteractive(false, "auto_interval");
       }, mins * 60 * 1000);
     }
   }
@@ -502,18 +502,50 @@ export default class GDriveDirectSyncPlugin extends Plugin {
     this.notify("شاخص محلی پاک شد (هیچ فایلی در Vault یا Drive حذف نشد).");
   }
 
-  async runSyncInteractive(confirmed: boolean): Promise<void> {
+  async runSyncInteractive(
+    confirmed: boolean,
+    source: "manual" | "auto_init" | "auto_interval" | "auto_save" = "manual"
+  ): Promise<void> {
     if (!this.settings.remoteFolderId) {
       this.notify("ابتدا پوشهٔ Drive را در تنظیمات انتخاب کنید.");
       return;
     }
     if (this.status.syncing) {
-      this.notify("سینک دیگری در حال اجرا است.");
+      const stage = this.status.progress?.phase ?? "running";
+      this.notify(`New command ${source} stops because GDrive Direct Sync is already running in stage ${stage}!`, 6000);
       return;
     }
     this.status.syncing = true;
     this.status.progress = { completed: 0, total: 0, failed: 0, currentPath: "", phase: "scanning" };
     this.syncAbortController = new AbortController();
+
+    const formatNotice = (p: SyncProgress): string => {
+      const pad = (n: number, len: number) => String(n).padStart(len, "0");
+      if (p.phase === "scanning") {
+        if (p.total > 0) {
+          const w = String(p.total).length;
+          return `GDrive (${source}): Comparing ${pad(p.completed, w)}/${p.total}`;
+        }
+        return p.currentPath === "Google Drive"
+          ? `GDrive (${source}): Fetching Google Drive listing...`
+          : `GDrive (${source}): Scanning local files...`;
+      }
+      if (p.phase === "saving") {
+        return `GDrive (${source}): Saving sync index...`;
+      }
+      const w = Math.max(2, String(p.total).length);
+      const dec = p.decision ? `, decision=${p.decision}` : "";
+      const pathPart = p.currentPath ? `, path=${p.currentPath}` : "";
+      const failPart = p.failed > 0 ? `, failed=${p.failed}` : "";
+      return `GDrive (${source}): Syncing progress=${pad(p.completed, w)}/${pad(p.total, w)}${dec}${pathPart}${failPart}`;
+    };
+
+    let progressNotice: Notice | null = null;
+    if (this.settings.showNotifications) {
+      this.notify(`GDrive Direct Sync starts running (source=${source})`, 4000);
+      progressNotice = new Notice(formatNotice(this.status.progress), 0);
+    }
+
     this.updateStatusBar();
     try {
       const res = await this.engine.sync({
@@ -522,8 +554,13 @@ export default class GDriveDirectSyncPlugin extends Plugin {
         onProgress: (p: SyncProgress) => {
           this.status.progress = p;
           this.updateStatusBar();
+          if (progressNotice) {
+            progressNotice.setMessage(formatNotice(p));
+          }
         },
       });
+      progressNotice?.hide();
+      progressNotice = null;
       this.status.lastStatus = res.status;
       this.status.lastChangesCount = res.appliedCount;
       this.status.lastConflictCount = res.conflictsCreated.length;
@@ -535,7 +572,7 @@ export default class GDriveDirectSyncPlugin extends Plugin {
 
       if (res.status === "needs-confirmation" && res.plan) {
         new SyncPreviewModal(this.app, res.plan, async () => {
-          await this.runSyncInteractive(true);
+          await this.runSyncInteractive(true, source);
         }).open();
         return;
       }
@@ -544,20 +581,23 @@ export default class GDriveDirectSyncPlugin extends Plugin {
         this.settings.initialSyncCompleted = true;
         this.status.lastSuccessfulSyncAt = res.lastSuccessfulSyncAt ?? Date.now();
         await this.saveSettings();
-        this.notify(`سینک موفق: ${res.appliedCount} تغییر، ${res.conflictsCreated.length} تعارض.`);
+        this.notify(
+          `GDrive (${source}) finished: ${res.appliedCount} applied, ${res.conflictsCreated.length} conflicts.`
+        );
       } else if (res.status === "cancelled") {
         await this.saveSettings();
-        this.notify(`سینک متوقف شد (${res.appliedCount} فایل ذخیره شد).`);
+        this.notify(`GDrive (${source}) cancelled (${res.appliedCount} saved).`);
       } else if (res.status === "halted") {
         await this.saveSettings();
-        this.notify(`سینک متوقف شد (محافظت از داده): ${res.errorMessage}`, 12000);
+        this.notify(`GDrive (${source}) halted (safety): ${res.errorMessage}`, 12000);
       } else if (res.status === "busy") {
-        this.notify("سینک دیگری در حال اجرا است.");
+        this.notify(`New command ${source} stops because GDrive Direct Sync is already running!`);
       } else {
         await this.saveSettings();
-        this.notify(`خطای سینک: ${res.errorMessage} (${res.appliedCount} فایل ذخیره شد)`, 10000);
+        this.notify(`GDrive (${source}) error: ${res.errorMessage} (${res.appliedCount} saved)`, 10000);
       }
     } finally {
+      progressNotice?.hide();
       this.status.syncing = false;
       this.syncAbortController = null;
       this.updateStatusBar();
