@@ -1,0 +1,70 @@
+.gdrive-sync-button-row .setting-item-control {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-start;
+  width: 100%;
+}
+
+.gdrive-sync-button-row .setting-item-control button {
+  flex: 1 1 auto;
+  min-width: 120px;
+  max-width: 100%;
+  white-space: normal;
+  line-height: 1.3;
+  height: auto;
+  padding: 8px 12px;
+}
+
+.gdrive-sync-status-box {
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+
+.gdrive-sync-progress-track {
+  width: 100%;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--background-modifier-border);
+  overflow: hidden;
+  margin: 8px 0;
+}
+
+.gdrive-sync-progress-fill {
+  height: 100%;
+  background: var(--interactive-accent);
+  transition: width 0.2s ease;
+}
+
+@keyframes gdrive-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(-360deg); }
+}
+
+.gdrive-sync-spinning svg {
+  animation: gdrive-spin 1.1s linear infinite;
+}
+
+@media (max-width: 600px) {
+  .gdrive-sync-button-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .gdrive-sync-button-row .setting-item-info {
+    margin-bottom: 8px;
+  }
+
+  .gdrive-sync-button-row .setting-item-control {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .gdrive-sync-button-row .setting-item-control button {
+    width: 100%;
+    min-width: 0;
+  }
+}

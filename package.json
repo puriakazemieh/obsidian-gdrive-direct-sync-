@@ -1,0 +1,21 @@
+{
+  "name": "@puria/obsidian-gdrive-sync",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "main.js",
+  "description": "Standalone two-way Google Drive sync plugin for Obsidian (Android-first, zero Node.js/Electron on mobile).",
+  "license": "MIT",
+  "scripts": {
+    "test": "node --experimental-strip-types --test test/*.test.ts",
+    "check": "tsc --noEmit",
+    "build": "esbuild src/obsidian/main.ts --bundle --platform=browser --target=es2022 --external:obsidian --format=cjs --outfile=main.js",
+    "verify:mobile": "node scripts/verify-no-node-imports.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "esbuild": "^0.25.0",
+    "obsidian": "latest",
+    "typescript": "^5.8.0"
+  }
+}
