@@ -1,7 +1,7 @@
 {
   "id": "gdrive-direct-sync",
   "name": "GDrive Direct Sync",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "minAppVersion": "1.5.0",
   "description": "Standalone two-way Google Drive sync for Obsidian (Android-first, pure Web/Obsidian API).",
   "author": "Puria",

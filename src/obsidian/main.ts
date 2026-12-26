@@ -495,11 +495,14 @@ export default class GDriveDirectSyncPlugin extends Plugin {
 
   async resetLocalIndexOnly(): Promise<void> {
     this.index = {};
+    this.engine.setIndex({});
     this.settings.initialSyncCompleted = false;
     this.status.lastFailedFiles = [];
     this.status.lastError = null;
+    this.status.lastStatus = "idle";
     await this.saveSettings();
-    this.notify("شاخص محلی پاک شد (هیچ فایلی در Vault یا Drive حذف نشد).");
+    this.updateStatusBar();
+    this.notify("شاخص محلی در فایل و حافظه پاک شد (هیچ فایلی در Vault یا Drive حذف نشد).");
   }
 
   async runSyncInteractive(

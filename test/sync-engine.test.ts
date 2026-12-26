@@ -272,18 +272,25 @@ describe("SyncEngine core invariants", () => {
     assert.equal(drive.updateCalls, 2);
   });
 
-  it("halts safely when duplicate remote files exist at the same path", async () => {
+  it("skips only duplicate remote files and continues syncing healthy files", async () => {
     const local = new FakeLocalStore();
     const drive = new FakeDriveClient();
     local.setText("dup.md", "local");
+    local.setText("healthy.md", "should sync");
     drive.addText("dup.md", "remote A", 1000, "id-a");
     drive.addText("dup.md", "remote B", 2000, "id-b");
 
     const engine = new SyncEngine({ local, drive, config: makeConfig(), index: {} });
     const res = await engine.sync();
-    assert.equal(res.status, "halted");
+    assert.equal(res.status, "error");
     assert.equal(res.plan?.halts[0]?.type, "halt-duplicate-remote");
+    assert.equal(res.plan?.halts[0]?.path, "dup.md");
+    assert.equal(res.failedActions.length, 1);
+    assert.equal(res.failedActions[0]?.action.path, "dup.md");
     assert.equal(drive.updateCalls, 0);
+    // Healthy file MUST still have synced!
+    assert.equal(drive.liveFilesByPath("healthy.md").length, 1);
+    assert.equal(res.appliedCount, 1);
   });
 
   it("detects local rename and moves existing driveId instead of duplicating", async () => {

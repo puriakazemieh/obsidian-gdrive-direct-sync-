@@ -56,6 +56,11 @@ export class SyncEngine {
     return { ...this.index };
   }
 
+  setIndex(nextIndex: SyncIndex): void {
+    this.index = { ...nextIndex };
+    this.lastRemoteFilesSnapshot = [];
+  }
+
   isRunning(): boolean {
     return this.running;
   }
@@ -125,7 +130,7 @@ export class SyncEngine {
     const actions: SyncAction[] = [];
     const confirmationReasons: string[] = [];
 
-    // Detect duplicate remote paths & duplicate driveIds
+    // Detect duplicate remote paths & duplicate driveIds (per-file isolation: skip ONLY the conflicting file(s) so the rest of the vault keeps syncing!)
     const remoteByPath = new Map<string, RemoteFileMeta[]>();
     const remoteById = new Map<string, RemoteFileMeta[]>();
 
@@ -139,18 +144,22 @@ export class SyncEngine {
       remoteById.set(rf.id, byI);
     }
 
+    const blockedPaths = new Set<string>();
+
     for (const [path, dupes] of remoteByPath.entries()) {
       if (dupes.length > 1) {
+        blockedPaths.add(path);
         halts.push({
           type: "halt-duplicate-remote",
           path,
-          reason: `Duplicate remote files (${dupes.length}) found at same path with IDs: ${dupes.map((d) => d.id).join(", ")}`,
+          reason: `Duplicate remote files (${dupes.length}) found at "${path}" with IDs: ${dupes.map((d) => d.id).join(", ")}`,
         });
       }
     }
 
     for (const [id, dupes] of remoteById.entries()) {
       if (dupes.length > 1) {
+        for (const d of dupes) blockedPaths.add(d.path);
         halts.push({
           type: "halt-ambiguous-id",
           path: dupes[0]?.path ?? id,
@@ -158,10 +167,6 @@ export class SyncEngine {
           reason: `Ambiguous Drive ID ${id} mapped to multiple paths: ${dupes.map((d) => d.path).join(", ")}`,
         });
       }
-    }
-
-    if (halts.length > 0) {
-      return this.makeHaltedPlan(localIsEmpty, remoteIsEmpty, halts);
     }
 
     const localByPath = new Map<string, LocalFileMeta>();
@@ -251,7 +256,7 @@ export class SyncEngine {
           phase: "scanning",
         });
       }
-      if (renamedOldPaths.has(path) || renamedNewPaths.has(path)) continue;
+      if (renamedOldPaths.has(path) || renamedNewPaths.has(path) || blockedPaths.has(path)) continue;
 
       const lf = localByPath.get(path);
       const rf = remoteSingleByPath.get(path);
@@ -456,10 +461,6 @@ export class SyncEngine {
       }
     }
 
-    if (halts.length > 0) {
-      return this.makeHaltedPlan(localIsEmpty, remoteIsEmpty, halts);
-    }
-
     // First-run merge confirmation guard
     if (isFirstRun && !localIsEmpty && !remoteIsEmpty) {
       confirmationReasons.push(
@@ -484,6 +485,7 @@ export class SyncEngine {
     });
 
     const summary = this.summarizeActions(dirFiltered);
+    summary.halts = halts.length;
     const trackedCount = Math.max(1, indexedEntries.length, localFiles.length, remoteFiles.length);
     if (
       summary.deletes >= this.config.massDeleteThresholdCount &&
@@ -501,7 +503,7 @@ export class SyncEngine {
       requiresConfirmation: confirmationReasons.length > 0,
       confirmationReasons,
       actions: dirFiltered,
-      halts: [],
+      halts,
       summary,
     };
   }
@@ -540,7 +542,9 @@ export class SyncEngine {
       opts.onProgress?.({ completed: 0, total: 0, failed: 0, currentPath: "", phase: "scanning" });
       const plan = await this.buildPlan(opts.onProgress);
 
-      if (plan.halts.length > 0) {
+      // Vault-wide halts (incomplete or suspiciously empty Drive listing) must still stop the entire sync.
+      const globalHalts = plan.halts.filter((h) => h.path === "/");
+      if (globalHalts.length > 0) {
         return {
           status: "halted",
           startedAt,
@@ -549,8 +553,14 @@ export class SyncEngine {
           appliedCount: 0,
           failedActions: [],
           conflictsCreated: [],
-          errorMessage: plan.halts.map((h) => h.reason).join(" | "),
+          errorMessage: globalHalts.map((h) => h.reason).join(" | "),
         };
+      }
+
+      // Per-file halts (duplicate remote filename or ambiguous Drive ID on one file) are isolated:
+      // record them in failedActions and continue syncing all other healthy files.
+      for (const h of plan.halts) {
+        failedActions.push({ action: h, error: h.reason });
       }
 
       if (opts.previewOnly) {
